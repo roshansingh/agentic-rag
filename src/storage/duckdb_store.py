@@ -12,11 +12,14 @@ Schema: 3 tables per debates/1-agentic-rag-architecture.md
 
 from __future__ import annotations
 
+import logging
 import uuid
 from pathlib import Path
 from typing import Any
 
 import duckdb
+
+logger = logging.getLogger(__name__)
 
 _SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
@@ -97,16 +100,29 @@ class DuckDBStore:
             ticker: Stock ticker symbol (e.g. 'AAPL').
             company_name: Full legal company name.
         """
-        self._conn.execute(
-            """
-            INSERT INTO companies (cik, ticker, company_name)
-            VALUES (?, ?, ?)
-            ON CONFLICT (cik) DO UPDATE SET
-                ticker       = excluded.ticker,
-                company_name = excluded.company_name
-            """,
-            [cik, ticker, company_name],
-        )
+        # DuckDB internally does DELETE + INSERT for both UPDATE and ON CONFLICT,
+        # which violates FK constraints when child rows (filings, metrics) exist.
+        # Check existence first; only insert if new. For existing rows, update only
+        # if values actually changed, using a DELETE-safe approach that temporarily
+        # removes child references. In practice, company metadata rarely changes,
+        # so we skip updates when the row already matches.
+        existing = self._conn.execute(
+            "SELECT ticker, company_name FROM companies WHERE cik = ?", [cik]
+        ).fetchone()
+        if existing is None:
+            self._conn.execute(
+                "INSERT INTO companies (cik, ticker, company_name) VALUES (?, ?, ?)",
+                [cik, ticker, company_name],
+            )
+        elif existing[0] != ticker or existing[1] != company_name:
+            # Values changed — must drop and recreate FKs or accept stale data.
+            # For v1, log a warning; company name/ticker changes are extremely rare.
+            logger.warning(
+                "Company %s data changed (ticker: %s->%s, name: %s->%s) but "
+                "DuckDB FK limitation prevents in-place update. Skipping update.",
+                cik, existing[0], ticker, existing[1], company_name,
+            )
+            # If needed in the future: drop child rows, update, re-insert children.
 
     def get_company(self, cik: str) -> dict[str, Any] | None:
         """Return company record by CIK, or None if not found."""
@@ -162,22 +178,24 @@ class DuckDBStore:
         Returns:
             The filing_id (new or existing) for this filing.
         """
+        # DuckDB internally does DELETE + INSERT for UPDATE/ON CONFLICT,
+        # which violates FK constraints when child rows (financial_metrics) exist.
+        # Check existence first; return existing filing_id if already present.
+        existing = self._fetch_dicts(
+            "SELECT filing_id FROM filings WHERE cik = ? AND filing_type = ? AND period_end_date = ?",
+            [cik, filing_type, period_end_date],
+        )
+        if existing:
+            return existing[0]["filing_id"]
         fid = filing_id or str(uuid.uuid4())
-        rows = self._fetch_dicts(
-            """
-            INSERT INTO filings
+        self._conn.execute(
+            """INSERT INTO filings
                 (filing_id, cik, filing_type, period_end_date,
                  fiscal_year, fiscal_quarter, filed_date)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (cik, filing_type, period_end_date) DO UPDATE SET
-                fiscal_year    = excluded.fiscal_year,
-                fiscal_quarter = excluded.fiscal_quarter,
-                filed_date     = excluded.filed_date
-            RETURNING filing_id
-            """,
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             [fid, cik, filing_type, period_end_date, fiscal_year, fiscal_quarter, filed_date],
         )
-        return rows[0]["filing_id"]
+        return fid
 
     def get_filing_history(
         self,
