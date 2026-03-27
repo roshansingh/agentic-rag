@@ -3,10 +3,15 @@ name = "agentic-rag"
 version = "0.1.0"
 description = "Agentic RAG system for SEC EDGAR financial filings"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 dependencies = [
+    "chromadb>=1.0",
     "duckdb>=1.1,<2.0",
+    "python-dotenv>=1.0",
     "edgartools>=3.0",
+    "openai>=1.0",
+    "tiktoken>=0.7",
+    "voyageai>=0.3",
 ]
 
 [project.optional-dependencies]
@@ -16,7 +21,7 @@ dev = [
 ]
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
@@ -24,3 +29,8 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 
 [tool.ruff.format]
 quote-style = "double"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.7",
+]

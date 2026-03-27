@@ -10,3 +10,7 @@ wheels/
 .venv
 
 *.duckdb
+*.sqlite3
+*.bin
+
+.env
