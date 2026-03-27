@@ -16,12 +16,12 @@ from typing import Any
 
 from edgar import Company, set_identity
 
-from src.config import (
+from agentic_rag.config import (
     EDGAR_IDENTITY,
     EDGAR_QUARTERS_RECENT,
     EDGAR_YEARS_ANNUAL,
 )
-from src.storage.duckdb_store import DuckDBStore
+from agentic_rag.storage.duckdb_store import DuckDBStore
 
 logger = logging.getLogger(__name__)
 

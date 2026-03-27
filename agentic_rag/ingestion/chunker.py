@@ -15,7 +15,7 @@ from typing import Any
 
 import tiktoken
 
-from src.config import (
+from agentic_rag.config import (
     CHUNK_OVERLAP_TOKENS,
     CHUNK_TARGET_TOKENS,
     TIKTOKEN_ENCODING,

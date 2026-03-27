@@ -13,15 +13,11 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
 import time
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from src.config import DUCKDB_PATH, TICKERS
-from src.ingestion.edgar_client import EdgarClient
-from src.storage.duckdb_store import DuckDBStore
+from agentic_rag.config import DUCKDB_PATH, TICKERS
+from agentic_rag.ingestion.edgar_client import EdgarClient
+from agentic_rag.storage.duckdb_store import DuckDBStore
 
 
 def configure_logging(verbose: bool = False) -> None:
@@ -51,10 +47,10 @@ def run_narrative_ingestion(tickers: list[str], store: DuckDBStore) -> None:
     """Run Step 3: chunk and embed narrative text into ChromaDB."""
     from edgar import Company, set_identity
 
-    from src.config import EDGAR_IDENTITY
-    from src.ingestion.chunker import extract_chunks
-    from src.ingestion.embedder import Embedder
-    from src.storage.vector_store import VectorStore
+    from agentic_rag.config import EDGAR_IDENTITY
+    from agentic_rag.ingestion.chunker import extract_chunks
+    from agentic_rag.ingestion.embedder import Embedder
+    from agentic_rag.storage.vector_store import VectorStore
 
     logger = logging.getLogger(__name__)
     set_identity(EDGAR_IDENTITY)

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.storage.duckdb_store import DuckDBStore
+from agentic_rag.storage.duckdb_store import DuckDBStore
 
 # ---------------------------------------------------------------------------
 # Fixtures

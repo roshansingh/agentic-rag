@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from src.config import (
+from agentic_rag.config import (
     EMBEDDING_BATCH_SIZE,
     EMBEDDING_PROVIDER,
     OPENAI_API_KEY,
