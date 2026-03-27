@@ -14,12 +14,16 @@ requires-python = ">=3.12"
 dependencies = [
     "chromadb>=1.0",
     "duckdb>=1.1,<2.0",
+    "mcp>=1.26",
     "python-dotenv>=1.0",
     "edgartools>=3.0",
     "openai>=1.0",
     "tiktoken>=0.7",
     "voyageai>=0.3",
 ]
+
+[project.scripts]
+agentic-rag-mcp = "agentic_rag.agents.server:main"
 
 [project.optional-dependencies]
 dev = [
