@@ -20,6 +20,7 @@ dependencies = [
     "openai>=1.0",
     "tiktoken>=0.7",
     "voyageai>=0.3",
+    "claude-agent-sdk>=0.1.50",
 ]
 
 [project.scripts]
@@ -29,6 +30,12 @@ agentic-rag-mcp = "agentic_rag.agents.server:main"
 dev = [
     "pytest>=8.0",
     "ruff>=0.9",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = [
+    "integration: marks tests as requiring a live API key and populated database",
 ]
 
 [tool.ruff]
@@ -43,5 +50,6 @@ quote-style = "double"
 
 [dependency-groups]
 dev = [
+    "pytest-asyncio>=1.3.0",
     "ruff>=0.15.7",
 ]

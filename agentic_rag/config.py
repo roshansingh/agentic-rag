@@ -79,3 +79,16 @@ EMBEDDING_BATCH_SIZE: int = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
 CHUNK_TARGET_TOKENS: int = int(os.getenv("CHUNK_TARGET_TOKENS", "750"))
 CHUNK_OVERLAP_TOKENS: int = int(os.getenv("CHUNK_OVERLAP_TOKENS", "150"))
 TIKTOKEN_ENCODING: str = "cl100k_base"
+
+# ---------------------------------------------------------------------------
+# Agent models (Step 5)
+# ---------------------------------------------------------------------------
+ORCHESTRATOR_MODEL: str = os.getenv("ORCHESTRATOR_MODEL", "opus")
+SYNTHESIS_MODEL: str = os.getenv("SYNTHESIS_MODEL", "opus")
+SQL_AGENT_MODEL: str = os.getenv("SQL_AGENT_MODEL", "sonnet")
+RETRIEVAL_AGENT_MODEL: str = os.getenv("RETRIEVAL_AGENT_MODEL", "sonnet")
+DECOMPOSER_MODEL: str = os.getenv("DECOMPOSER_MODEL", "sonnet")
+ROUTER_MODEL: str = os.getenv("ROUTER_MODEL", "haiku")
+
+MCP_SERVER_NAME: str = "rag_tools"
+MCP_SERVER_COMMAND: list[str] = ["uv", "run", "agentic-rag-mcp"]
