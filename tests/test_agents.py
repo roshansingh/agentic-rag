@@ -20,14 +20,18 @@ from agentic_rag.agents.orchestrator import (
     ROUTER_AGENT,
     SQL_AGENT,
     SYNTHESIS_AGENT,
+    VERIFICATION_AGENT,
     AgentError,
     run_query,
 )
 from agentic_rag.agents.prompts import (
     DECOMPOSER_PROMPT,
     ORCHESTRATOR_PROMPT,
+    RETRIEVAL_AGENT_PROMPT,
     ROUTER_PROMPT,
     SQL_AGENT_PROMPT,
+    SYNTHESIS_AGENT_PROMPT,
+    VERIFICATION_AGENT_PROMPT,
 )
 
 
@@ -134,7 +138,9 @@ class TestRunQuery:
         with patch("agentic_rag.agents.orchestrator._run_agent", side_effect=capture):
             await run_query("What is AAPL gross margin?")
 
-        assert len(captured_prompts) == 1
+        # First call: main pipeline (orchestrator + question)
+        # Second call: verification agent
+        assert len(captured_prompts) == 2
         assert "What is AAPL gross margin?" in captured_prompts[0]
         assert ORCHESTRATOR_PROMPT in captured_prompts[0]
 
@@ -145,6 +151,101 @@ class TestRunQuery:
             mock.side_effect = AgentError("mock pipeline failure")
             with pytest.raises(AgentError, match="mock pipeline failure"):
                 await run_query("Will this fail?")
+
+
+class TestVerificationAgent:
+    """Tests for the VERIFICATION_AGENT definition."""
+
+    def test_verification_agent_has_query_financials_tool(self):
+        assert "mcp__rag_tools__query_financials" in (VERIFICATION_AGENT.tools or [])
+
+    def test_verification_agent_has_list_metrics_tool(self):
+        assert "mcp__rag_tools__list_available_metrics" in (VERIFICATION_AGENT.tools or [])
+
+    def test_verification_agent_has_company_info_tool(self):
+        assert "mcp__rag_tools__get_company_info" in (VERIFICATION_AGENT.tools or [])
+
+
+class TestRunQueryVerification:
+    """Unit tests for the verification step in run_query."""
+
+    async def test_run_query_calls_verification(self):
+        """_run_agent must be called twice: once for main pipeline, once for verification."""
+        call_count = 0
+
+        async def counting_run_agent(prompt, options):
+            nonlocal call_count
+            call_count += 1
+            return "synthesis output" if call_count == 1 else "verified output"
+
+        with patch("agentic_rag.agents.orchestrator._run_agent", side_effect=counting_run_agent):
+            result = await run_query("What was Apple's revenue in 2023?")
+
+        assert call_count == 2
+        assert result == "verified output"
+
+    async def test_run_query_verification_failure_returns_synthesis(self):
+        """If verification raises AgentError, run_query returns the synthesis output."""
+        synthesis_output = "Apple's revenue was $383.3 billion."
+        call_count = 0
+
+        async def failing_verification(prompt, options):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                return synthesis_output
+            raise AgentError("verification failed")
+
+        with patch("agentic_rag.agents.orchestrator._run_agent", side_effect=failing_verification):
+            with patch("agentic_rag.agents.orchestrator.logger") as mock_logger:
+                result = await run_query("What was Apple's revenue in 2023?")
+
+        assert result == synthesis_output
+        mock_logger.warning.assert_called()
+
+    async def test_run_query_logs_low_confidence(self):
+        """Low-confidence answers trigger a logger.warning call."""
+        low_conf_answer = "LOW CONFIDENCE (retrieval quality poor)\nSome answer."
+
+        async def mock_run_agent(prompt, options):
+            return low_conf_answer
+
+        with patch("agentic_rag.agents.orchestrator._run_agent", side_effect=mock_run_agent):
+            with patch("agentic_rag.agents.orchestrator.logger") as mock_logger:
+                await run_query("Some question?")
+
+        warning_calls = [str(c) for c in mock_logger.warning.call_args_list]
+        assert any("Low-confidence" in c for c in warning_calls)
+
+    async def test_run_query_logs_unverified_numbers(self):
+        """Answers with (unverified) annotations trigger a logger.warning call."""
+        unverified_answer = "Revenue was $100B (unverified). [AAPL, 10-K, FY2023, income_statement]"
+
+        async def mock_run_agent(prompt, options):
+            return unverified_answer
+
+        with patch("agentic_rag.agents.orchestrator._run_agent", side_effect=mock_run_agent):
+            with patch("agentic_rag.agents.orchestrator.logger") as mock_logger:
+                await run_query("Some question?")
+
+        warning_calls = [str(c) for c in mock_logger.warning.call_args_list]
+        assert any("unverified" in c.lower() for c in warning_calls)
+
+
+class TestPromptContent:
+    """Smoke tests for prompt content."""
+
+    def test_synthesis_prompt_citation_format(self):
+        assert "[TICKER, FILING_TYPE, FISCAL_YEAR, SECTION]" in SYNTHESIS_AGENT_PROMPT
+
+    def test_retrieval_prompt_distance_thresholds(self):
+        assert "0.30" in RETRIEVAL_AGENT_PROMPT
+        assert "0.50" in RETRIEVAL_AGENT_PROMPT
+
+    def test_verification_prompt_checklist_sections(self):
+        assert "Numeric Accuracy" in VERIFICATION_AGENT_PROMPT
+        assert "Citation Completeness" in VERIFICATION_AGENT_PROMPT
+        assert "Confidence Assessment" in VERIFICATION_AGENT_PROMPT
 
 
 @pytest.mark.integration

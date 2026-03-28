@@ -4,6 +4,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["agentic_rag"]
+# main.py lives at the project root (not inside the package) but is included
+# here so the `agentic-rag` script entry point works when installed via pip.
+# In development, `uv run agentic-rag` works without this via the source tree.
+include = ["main.py"]
 
 [project]
 name = "agentic-rag"
@@ -25,6 +29,7 @@ dependencies = [
 
 [project.scripts]
 agentic-rag-mcp = "agentic_rag.agents.server:main"
+agentic-rag = "main:main"
 
 [project.optional-dependencies]
 dev = [

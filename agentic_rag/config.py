@@ -85,6 +85,7 @@ TIKTOKEN_ENCODING: str = "cl100k_base"
 # ---------------------------------------------------------------------------
 ORCHESTRATOR_MODEL: str = os.getenv("ORCHESTRATOR_MODEL", "opus")
 SYNTHESIS_MODEL: str = os.getenv("SYNTHESIS_MODEL", "opus")
+VERIFICATION_MODEL: str = os.getenv("VERIFICATION_MODEL", "sonnet")
 SQL_AGENT_MODEL: str = os.getenv("SQL_AGENT_MODEL", "sonnet")
 RETRIEVAL_AGENT_MODEL: str = os.getenv("RETRIEVAL_AGENT_MODEL", "sonnet")
 DECOMPOSER_MODEL: str = os.getenv("DECOMPOSER_MODEL", "sonnet")

@@ -21,7 +21,9 @@ from agentic_rag.agents.prompts import (
     ROUTER_PROMPT,
     SQL_AGENT_PROMPT,
     SYNTHESIS_AGENT_PROMPT,
+    VERIFICATION_AGENT_PROMPT,
 )
+from agentic_rag.agents.verification import CitationQuality, parse_citation_quality
 from agentic_rag.config import (
     DECOMPOSER_MODEL,
     MCP_SERVER_COMMAND,
@@ -31,6 +33,7 @@ from agentic_rag.config import (
     ROUTER_MODEL,
     SQL_AGENT_MODEL,
     SYNTHESIS_MODEL,
+    VERIFICATION_MODEL,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,6 +88,20 @@ SYNTHESIS_AGENT = AgentDefinition(
     model=SYNTHESIS_MODEL,
 )
 
+VERIFICATION_AGENT = AgentDefinition(
+    description=(
+        "Cross-checks numeric claims in synthesis output against DuckDB; "
+        "validates citation format and assesses retrieval confidence"
+    ),
+    prompt=VERIFICATION_AGENT_PROMPT,
+    model=VERIFICATION_MODEL,
+    tools=[
+        "mcp__rag_tools__query_financials",
+        "mcp__rag_tools__list_available_metrics",
+        "mcp__rag_tools__get_company_info",
+    ],
+)
+
 # ---------------------------------------------------------------------------
 # MCP server configuration
 # ---------------------------------------------------------------------------
@@ -112,6 +129,7 @@ def _make_options() -> ClaudeAgentOptions:
             "sql_agent": SQL_AGENT,
             "retrieval_agent": RETRIEVAL_AGENT,
             "synthesis_agent": SYNTHESIS_AGENT,
+            "verification_agent": VERIFICATION_AGENT,
         },
         mcp_servers=_MCP_SERVERS,
         allowed_tools=["Agent"],
@@ -136,7 +154,6 @@ async def _run_agent(prompt: str, options: ClaudeAgentOptions) -> str:
         if isinstance(event, ResultMessage):
             is_error = event.is_error
             result_text = event.result
-            break
 
     if is_error:
         raise AgentError(f"Agent run failed. Result: {result_text!r}")
@@ -151,26 +168,83 @@ async def _run_agent(prompt: str, options: ClaudeAgentOptions) -> str:
 # ---------------------------------------------------------------------------
 
 
+async def _run_verification(synthesis_output: str, options: ClaudeAgentOptions) -> str:
+    """Run the verification agent on the synthesis output.
+
+    The verification agent is invoked with the synthesis draft as its user-level
+    prompt. Its system prompt (VERIFICATION_AGENT_PROMPT) is already attached via
+    AgentDefinition — do not re-inject it here to avoid duplication.
+
+    If verification fails for any reason, logs a WARNING and returns the original
+    synthesis output. Verification is a best-effort safeguard, not a hard gate.
+
+    Args:
+        synthesis_output: The draft answer from the synthesis agent.
+        options: The ClaudeAgentOptions containing the verification_agent definition.
+
+    Returns:
+        The verified (and potentially corrected) answer string.
+    """
+    verification_prompt = (
+        "Please verify the following synthesis answer against the data sources "
+        "it was based on. Apply all checklist items in your instructions.\n\n"
+        f"<synthesis_draft>\n{synthesis_output}\n</synthesis_draft>"
+    )
+    try:
+        return await _run_agent(verification_prompt, options)
+    except AgentError as exc:
+        logger.warning(
+            "Verification agent failed, returning unverified synthesis output: %s", exc
+        )
+        return synthesis_output
+
+
 async def run_query(question: str) -> str:
     """Run the full multi-agent pipeline for a financial question.
 
-    The orchestrator agent receives the full ORCHESTRATOR_PROMPT plus the
-    user question and uses its subagents (router, sql_agent, retrieval_agent,
-    query_decomposer, synthesis_agent) to produce a cited answer.
+    Pipeline:
+    1. Orchestrator calls: router → decomposer (if complex) → sql_agent /
+       retrieval_agent → synthesis_agent
+    2. Python-enforced verification: _run_verification checks numeric accuracy,
+       citation completeness, and confidence
+    3. Post-processing: parse_citation_quality logs quality signals
 
     Args:
         question: Natural language financial question.
 
     Returns:
-        A synthesized, cited answer string.
+        A verified, cited answer string.
 
     Raises:
-        AgentError: If the pipeline fails unrecoverably.
+        AgentError: If the main pipeline fails unrecoverably.
     """
     full_prompt = f"{ORCHESTRATOR_PROMPT}\n\n---\n\nUser question: {question}"
     options = _make_options()
     try:
-        return await _run_agent(full_prompt, options)
+        # Step 1: Main pipeline (synthesis output is the result)
+        synthesis_result = await _run_agent(full_prompt, options)
+
+        # Step 2: Verification (Python-enforced, always runs)
+        verified_result = await _run_verification(synthesis_result, options)
+
+        # Step 3: Post-process quality signals (non-blocking)
+        quality = parse_citation_quality(verified_result)
+        if quality.low_confidence:
+            logger.warning("Low-confidence answer for question: %r", question)
+        if quality.unverified_count > 0:
+            logger.warning(
+                "%d unverified number(s) in answer for question: %r",
+                quality.unverified_count,
+                question,
+            )
+
+        # Return the synthesis result (the user-facing answer).
+        # Verification corrections are logged but the original synthesis
+        # is returned unless verification found errors — in which case
+        # the verified_result contains the corrected answer.
+        if quality.verification_passed:
+            return synthesis_result
+        return verified_result
     except AgentError:
         raise
     except Exception as exc:
